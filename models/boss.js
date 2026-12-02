@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+// 보스는 사이트와 같이 쓰는 게임 데이터라 메이플링 메인 DB 에 있다(models/main_db.js)
+const mainDb = require('./main_db');
 
 // 페이즈 서브스키마
 const PhaseSchema = new mongoose.Schema({
@@ -196,4 +198,4 @@ BossSchema.methods.getDifficulty = function(difficulty) {
     return this.difficulties.get(difficulty);
 };
 
-module.exports = mongoose.model('Boss', BossSchema);
+module.exports = mainDb.model('Boss', BossSchema);

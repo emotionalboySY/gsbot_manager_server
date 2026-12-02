@@ -5,7 +5,8 @@
  *   npm run seed -- --replace       # 이미 있으면 지우고 다시 채운다
  *   npm run seed -- --dry-run       # 받아서 바꿔 보기만 한다. DB 에 붙지 않는다
  *
- * .env 의 MONGO_URI 를 쓴다(.env.example 은 mongodb://127.0.0.1:27017/gsbot_dev).
+ * .env 의 MONGO_URI 로 붙되, 보스는 메이플링 메인 DB(MAIN_DB_NAME, 기본 maple_ing)에 넣는다
+ * — 보스는 사이트와 같이 쓰는 데이터라 메인 DB 에 있다(models/main_db.js).
  *
  * ── 왜 API 에서 받나 ─────────────────────────────────────────────
  * 보스 원본은 운영 Mongo 다. 고칠 때는 메이플링 백오피스(/bot/bosses, /bot/rewards)로
@@ -112,7 +113,9 @@ async function validateAll(docs) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const target = checkLocalTarget(process.env.MONGO_URI);
+  const checked = checkLocalTarget(process.env.MONGO_URI);
+  // 붙는 곳은 MONGO_URI 의 호스트, 넣는 DB 는 메인 DB
+  const target = { ...checked, label: `${checked.label.replace(/\/[^/]*$/, '')}/${Boss.db.name}` };
 
   const docs = (await fetchBosses()).map(toBossDoc);
   await validateAll(docs);

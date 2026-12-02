@@ -54,11 +54,20 @@ node tools/update_crystal_prices.js --apply    # 오늘(KST) 기준 적용
 | `home_page_scrapping.js` | `/api/homepage` | 이벤트/공지/캐시샵/업데이트 조회 |
 | `extra.js` | `/api/extra` | 도움말 |
 
+### DB 구조 (2026-12-02)
+
+메이플링 DB(운영 `maple_ing`)가 메인이고, 봇은 그 위에서 봇 전용 데이터만 봇 DB(`MONGO_URI` 의 DB, 운영 `gsbot_db`)에 둔다. 같은 mongod 라 연결은 하나이고 공용 모델만 `models/main_db.js` 의 `useDb` 로 메인 DB 를 본다.
+
+- 메인 DB: `bosses`, `character_level_histories` — 사이트와 같이 쓰는 게임 · 캐릭터 데이터
+- 봇 DB: 톡 본캐 · 보스 메시지 템플릿 · 정기 메시지 · 건의 · FCM 토큰 — 카톡 봇 전용
+
+새 모델을 만들 때 사이트도 쓸 데이터면 `main_db` 에, 봇에서만 쓰면 기본 연결(`mongoose.model`)에 둔다.
+
 ### 모델 (`models/`) — Mongoose 스키마
 
-- `boss.js` — 보스 정보 (난이도별 페이즈, 보상, 특수 아이템 등 중첩 스키마)
+- `boss.js` — 보스 정보 (난이도별 페이즈, 보상, 특수 아이템 등 중첩 스키마). 메인 DB
 - `main_character.js` — 본캐 지정 (chatRoomName + talkProfileName → characterName)
-- `character_history.js` — 레벨 히스토리 캐시
+- `character_history.js` — 레벨 히스토리 캐시. 메인 DB `character_level_histories`
 - `daily_message.js`, `weekly_message.js`, `exact_time_message.js` — 예약 알림
 - `fcm_token.js` — FCM 디바이스 토큰
 
@@ -88,7 +97,7 @@ node tools/update_crystal_prices.js --apply    # 오늘(KST) 기준 적용
 - API 서비스 시작일: 2023-12-21
 
 ### 환경변수
-`.env`에서 관리. 코드가 실제로 읽는 값은 `MONGO_URI`, `API_KEY`, `PORT`, `BOT_API_TOKEN`, `BOT_AUTH_MODE` 다
+`.env`에서 관리. 코드가 실제로 읽는 값은 `MONGO_URI`, `MAIN_DB_NAME`(메인 DB 이름, 기본 `maple_ing`), `API_KEY`, `PORT`, `BOT_API_TOKEN`, `BOT_AUTH_MODE` 다
 (`DISCORD_TOKEN`·`DB_HOST` 같은 키는 예전 템플릿의 잔재로 아무 데서도 안 쓴다).
 
 ### 인증
@@ -110,8 +119,8 @@ npm start                                # 기본 3000, PORT 로 변경 가능
 
 보스 데이터의 원본은 운영 Mongo 이고 메이플링 백오피스가 고친다. 저장소에 보스 표를
 두지 않는다. `npm run seed`(`tools/seed_local_bosses.js`)는 운영 공개 API
-`https://maple-api.emotionbsy.com/boss` 를 받아 `models/boss.js` 모양으로 바꿔 로컬 DB 의
-`bosses` 에 넣는다. `MONGO_URI` 호스트가 localhost·127.0.0.1·::1 이 아니면 거부하고,
+`https://maple-api.emotionbsy.com/boss` 를 받아 `models/boss.js` 모양으로 바꿔 로컬 메인 DB
+(`MAIN_DB_NAME`, 기본 `maple_ing` — 메이플링 로컬 DB 와 같은 곳)의 `bosses` 에 넣는다. `MONGO_URI` 호스트가 localhost·127.0.0.1·::1 이 아니면 거부하고,
 `bosses` 가 비어 있지 않으면 `npm run seed -- --replace` 여야 지우고 다시 넣는다.
 `npm run seed -- --dry-run` 은 DB 에 붙지 않고 받은 목록만 보여 준다.
 

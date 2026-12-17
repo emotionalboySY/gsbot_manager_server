@@ -32,11 +32,13 @@ function isSameDate(baseDate, comDate) {
 }
 
 // Nexon OpenAPI 호출용 날짜 문자열 반환
-// 0시~1시에는 갱신 작업으로 전일 데이터를 불러올 수 없어 2일 전 날짜를 사용
+// 캐릭터 전일 데이터는 다음날 오전 2시부터 열린다(넥슨 스펙 character info.description).
+// 그 전(0시~1시 59분)에는 전일을 물으면 OPENAPI00009 라 2일 전 날짜를 쓴다.
+// 예전엔 0시대만 물러서서 매일 1시대에 /랭킹 등이 "데이터 준비 중" 으로 실패했다.
 function getAPIDateString() {
     let date = new Date();
     console.log(date);
-    if (date.getHours() === 0) {
+    if (date.getHours() < 2) {
         date.setDate(date.getDate() - 2);
     } else {
         date.setDate(date.getDate() - 1);

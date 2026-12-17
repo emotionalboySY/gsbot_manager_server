@@ -29,10 +29,34 @@ const PROBE_COUNT = 32;
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+const NO_LEVEL_HISTORY = "레벨업 기록이 없습니다.";
+
 function startOfDay(date) {
     const d = new Date(date);
     d.setHours(0, 0, 0, 0);
     return d;
+}
+
+/** 넥슨 OpenAPI 오류 코드(OPENAPI00004 등). 네트워크 오류처럼 응답이 없으면 null. */
+function nexonErrorName(e) {
+    return (e && e.response && e.response.data && e.response.data.error && e.response.data.error.name) || null;
+}
+
+/**
+ * 날짜를 지정한 조회에서 "그날 기록이 없다" 는 뜻으로 받아야 하는 오류인지.
+ *
+ * 넥슨은 생성 전 날짜를 물으면 보통 200 과 빈 레벨(null)을 준다. 그런데 갓 생성된
+ * 캐릭터는 아직 과거 데이터가 하나도 쌓이지 않아서 어느 날짜를 물어도 400
+ * OPENAPI00004 를 준다(2026-12-18 실측: 12-17 생성 캐릭터, 2023-12-21~12-16 전부).
+ * 예전엔 이 한 건으로 조회 전체가 실패해 /히스토리 가 오류를 냈다.
+ */
+function isNoDataForDate(e) {
+    return nexonErrorName(e) === 'OPENAPI00004';
+}
+
+/** 넥슨이 전일 데이터를 만드는 중이라 그 날짜를 아직 못 주는 경우(매일 0~2시). */
+function isDataNotReady(e) {
+    return nexonErrorName(e) === 'OPENAPI00009';
 }
 
 let nexonRunning = 0;
@@ -110,11 +134,17 @@ router.get('/exp', async (req, res) => {
             let expRows = [];   // 마크다운 표용 행 수집
             const title = iden.characterTitle(characterName, characterClass);
             message = asSection ? `[경험치]` : `[${title}]\n\n[경험치]`;
+            // 예전엔 getDay()(요일)로 오늘·어제를 갈라서 일요일 0~2시엔 토요일이 어제로
+            // 안 잡혔다(0 - 6 ≠ 1). 그러면 준비 안 된 전일 데이터를 물어 통째로 실패했다.
+            const todayString = time.getDateStringForAPI(new Date());
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            const yesterdayString = time.getDateStringForAPI(yesterday);
             for (let i = 0; i < daysNum; i++) {
                 dateString = time.getDateStringForAPI(date);
                 let config = {};
                 let today = new Date();
-                if (date.getYear() == today.getYear() && date.getMonth() == today.getMonth() && date.getDay() == today.getDay()) {
+                if (dateString === todayString) {
                     config = {
                         method: 'get',
                         url: url + `?ocid=${ocid}`,
@@ -135,11 +165,30 @@ router.get('/exp', async (req, res) => {
                         timeout: NEXON_TIMEOUT_MS
                     };
                 }
-                if (today.getDay() - date.getDay() == 1 && (today.getHours() >= 0 && today.getHours() < 2)) {
+                if (dateString === yesterdayString && (today.getHours() >= 0 && today.getHours() < 2)) {
                     message += `\n${dateString}: 현재 정보 갱신중`;
                     expRows.push({ "date": dateString, "lev": null, "exp": null, "note": "갱신중" });
                 } else {
-                    let response = await axios(config);
+                    let response;
+                    try {
+                        response = await axios(config);
+                    } catch (e) {
+                        // 그날 하루만 비우고 나머지 날짜는 계속 보여 준다.
+                        // 키·호출량·점검 같은 다른 오류는 그대로 올려 전체 실패로 안내한다.
+                        if (isNoDataForDate(e)) {
+                            message += `\n${dateString}: 정보 없음`;
+                            expRows.push({ "date": dateString, "lev": null, "exp": null, "note": "정보 없음" });
+                            date.setDate(date.getDate() + 1);
+                            continue;
+                        }
+                        if (isDataNotReady(e)) {
+                            message += `\n${dateString}: 현재 정보 갱신중`;
+                            expRows.push({ "date": dateString, "lev": null, "exp": null, "note": "갱신중" });
+                            date.setDate(date.getDate() + 1);
+                            continue;
+                        }
+                        throw e;
+                    }
                     let basicData = response.data;
                     let lev = basicData.character_level;
                     let exp = basicData.character_exp_rate;
@@ -162,7 +211,11 @@ router.get('/exp', async (req, res) => {
             }
             let levUpText = "";
             let expDiff = rateArr[rateArr.length - 1] - rateArr[0];
-            if (expDiff == 0) {
+            if (rateArr.length < 2) {
+                // 기록이 하루치 이하면 증가율을 낼 수 없다. 빈 배열이면 NaN 날짜가 나갔다.
+                levUpText = "계산 불가(기록 부족)";
+                message += `\n\n예상 레벨업 날짜: ${levUpText}`;
+            } else if (expDiff == 0) {
                 levUpText = "계산 불가(경험치 증가율 0%)";
                 message += `\n\n예상 레벨업 날짜: ${levUpText}`;
             } else {
@@ -231,7 +284,11 @@ router.get('/level', async (req, res) => {
 
         return res.status(200).json(levelHistoryResponse(characterName, characterClass, sliceHistory(levHistory), asSection));
     } catch (error) {
-        console.error('레벨 히스토리 조회 중 오류:', error);
+        console.error('레벨 히스토리 조회 중 오류:', error.response ? error.response.data : error);
+        // 넥슨 오류면 "Request failed with status code 400" 대신 코드와 뜻을 보여 준다.
+        if (nexonErrorName(error)) {
+            return res.status(200).json(json.nexonAPIError(error));
+        }
         return res.status(200).json(json.failure(error.message || '레벨 히스토리를 불러오는데 실패했습니다.'));
     }
 });
@@ -363,10 +420,12 @@ function levelHistoryMarkdown(title, levHistory, asSection) {
 function levelHistoryResponse(characterName, characterClass, levHistory, asSection) {
     const title = iden.characterTitle(characterName, characterClass);
     const header = asSection ? `[레벨]` : `[${title}]\n\n[레벨]`;
-    const plain = `${header}\n` + combineLevHistories(levHistory);
+    // 갓 생성된 캐릭터처럼 찾은 레벨업이 없으면 제목만 덩그러니 나가지 않게 한 줄 둔다.
+    const empty = levHistory.length === 0;
+    const plain = `${header}\n` + (empty ? `\n${NO_LEVEL_HISTORY}` : combineLevHistories(levHistory));
     return json.successWithMarkdown(
         plain,
-        levelHistoryMarkdown(title, levHistory, asSection),
+        levelHistoryMarkdown(title, levHistory, asSection) + (empty ? `\n${NO_LEVEL_HISTORY}` : ''),
         { characterName, characterClass, title }
     );
 }
@@ -447,6 +506,9 @@ async function callCharacterAPI(ocid, date = null) {
         // axios 에러에 e.data 는 없다(e.response.data 다). 예전엔 이 줄이 TypeError 를
         // 내면서 진짜 원인을 지웠고, 안 터졌더라도 undefined 를 돌려줘 호출부가
         // todayData.data.character_level 에서 터졌다. 제대로 남기고 그대로 올려보낸다.
+        // 갓 생성된 캐릭터의 지난 날짜(OPENAPI00004)는 makeLevelReader 가 0 으로 받는
+        // 정상 경로라 남기지 않는다. 콜드 스캔 한 번에 수십 줄씩 쌓인다.
+        if (date && isNoDataForDate(e)) throw e;
         console.error(`캐릭터 조회 실패(ocid=${ocid}, date=${date || '오늘'}):`, e.response ? e.response.data : e.message);
         throw e;
     } finally {
@@ -474,7 +536,15 @@ function makeLevelReader(ocid) {
             cache.set(
                 key,
                 callCharacterAPI(ocid, date === null ? null : key)
-                    .then((response) => Number(response.data.character_level) || 0)
+                    .then(
+                        (response) => Number(response.data.character_level) || 0,
+                        // 생성 전 날짜가 200·null 로 올 때(위 줄의 || 0)와 같게 본다.
+                        // 갓 생성된 캐릭터는 그 대신 OPENAPI00004 가 온다(isNoDataForDate).
+                        (e) => {
+                            if (date !== null && isNoDataForDate(e)) return 0;
+                            throw e;
+                        }
+                    )
             );
         }
         return cache.get(key);

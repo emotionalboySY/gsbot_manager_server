@@ -95,6 +95,12 @@ node tools/update_crystal_prices.js --apply    # 오늘(KST) 기준 적용
 - Nexon OpenAPI: `https://open.api.nexon.com/maplestory/v1` — 모든 요청에 `x-nxopen-api-key` 헤더 필요 (환경변수 `API_KEY`)
 - Nexon API 데이터는 매일 0시~2시 사이에 갱신되므로, 해당 시간대의 전일 데이터 조회가 불가능할 수 있다
 - API 서비스 시작일: 2023-12-21
+- 넥슨 OpenAPI 를 부르는 코드를 만들거나 고치기 전에 공식 AI 에이전트 가이드를 읽는다:
+  https://openapi.nexon.com/ko/guide/ai-agent.md — 에러 코드별 재시도 여부, `date` 규칙
+  (date 가 선택인 API 에 오늘·미래 날짜를 넣으면 400), 식별자(ocid) 비밀 취급, 출처 표기
+  (`Data based on NEXON Open API`), 저장 데이터 30일 갱신 의무, 호출 허용량
+- 가이드와 다른 실측은 코드 주석에 남긴다. 예: 갓 생성된 캐릭터는 지난 날짜 조회가 200·null 이
+  아니라 400 OPENAPI00004 로 온다(2026-12-18, `routes/history.js`)
 
 ### 환경변수
 `.env`에서 관리. 코드가 실제로 읽는 값은 `MONGO_URI`, `MAIN_DB_NAME`(메인 DB 이름, 기본 `maple_ing`), `API_KEY`, `PORT`, `BOT_API_TOKEN`, `BOT_AUTH_MODE` 다

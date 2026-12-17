@@ -4,6 +4,7 @@ const cheerio = require('cheerio');
 const router = express.Router();
 const time = require('../utils/time.js');
 const json = require('../utils/json.js');
+const { describeError } = require('../utils/safe_error.js');
 const openAPIBaseUrl = "https://open.api.nexon.com/maplestory/v1";
 
 router.get('/event', async (req, res) => {
@@ -35,7 +36,7 @@ router.get('/event', async (req, res) => {
 
         res.status(200).json(json.success(eventListString));
     } catch (e) {
-        console.error(e.response ? e.response.data : e);
+        console.error(describeError(e));
         res.status(200).json(json.nexonAPIError(e));
     }
 });
@@ -75,7 +76,7 @@ router.get('/cashShop', async (req, res) => {
 
         res.status(200).json(json.success(cashshopListString));
     } catch (e) {
-        console.error(e.response ? e.response.data : e);
+        console.error(describeError(e));
         res.status(200).json(json.nexonAPIError(e));
     }
 });
@@ -109,7 +110,7 @@ router.get("/notice", async (req, res) => {
 
         res.status(200).json(json.success(noticeListString));
     } catch (e) {
-        console.error(e.response ? e.response.data : e);
+        console.error(describeError(e));
         res.status(200).json(json.nexonAPIError(e));
     }
 });
@@ -143,7 +144,7 @@ router.get("/update", async (req, res) => {
 
         res.status(200).json(json.success(updateListString));
     } catch (e) {
-        console.error(e.response ? e.response.data : e);
+        console.error(describeError(e));
         res.status(200).json(json.nexonAPIError(e));
     }
 });

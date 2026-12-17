@@ -5,6 +5,8 @@ const router = express.Router();
 const {differenceInDays} = require("date-fns");
 const mc = require('../utils/main_character.js');
 const json = require('../utils/json.js');
+const { describeError } = require('../utils/safe_error.js');
+const { determineClass } = require('../utils/job_class.js');
 const iden = require('../services/identification.js');
 const time = require('../utils/time.js');
 
@@ -137,8 +139,11 @@ router.get("/character", async (req, res) => {
             if(response.data.ranking.length === 0) {
                 message += `\n\n유니온 랭킹(전체): 정보 없음`;
             }
-            let ranking_union_all = response.data.ranking[0].ranking;
-            message += `\n\n유니온 랭킹(전체): ${AddComma(ranking_union_all)}위`;
+            else {
+                // else 가 빠져 있어서 0건이면 ranking[0] 에서 TypeError 가 났다.
+                let ranking_union_all = response.data.ranking[0].ranking;
+                message += `\n\n유니온 랭킹(전체): ${AddComma(ranking_union_all)}위`;
+            }
 
             // 유니온 월드 랭킹
             config = {
@@ -179,7 +184,7 @@ router.get("/character", async (req, res) => {
 
             return res.status(200).json(json.success(message));
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             return res.status(200).json(json.nexonAPIError(e));
         }
     }

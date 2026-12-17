@@ -4,6 +4,7 @@ const cheerio = require('cheerio');
 const router = express.Router();
 const mc = require('../utils/main_character.js');
 const json = require('../utils/json.js');
+const { describeError, shortId } = require('../utils/safe_error.js');
 const iden = require('../services/identification.js');
 const time = require('../utils/time.js');
 
@@ -236,7 +237,7 @@ router.get('/exp', async (req, res) => {
             // 타임아웃·연결 실패 같은 네트워크 레벨 에러에는 e.response 가 없다.
             // 예전엔 여기서 e.response.data 를 그냥 읽어 catch 자체가 TypeError 를
             // 내고 진짜 원인이 지워졌다. json.nexonAPIError 가 두 경우를 다 다룬다.
-            console.error(`경험치 히스토리 조회 실패(${characterName}):`, e.response ? e.response.data : e.message);
+            console.error(`경험치 히스토리 조회 실패(${characterName}): ${describeError(e)}`);
             return res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -284,7 +285,7 @@ router.get('/level', async (req, res) => {
 
         return res.status(200).json(levelHistoryResponse(characterName, characterClass, sliceHistory(levHistory), asSection));
     } catch (error) {
-        console.error('레벨 히스토리 조회 중 오류:', error.response ? error.response.data : error);
+        console.error(`레벨 히스토리 조회 중 오류(${characterName}): ${describeError(error)}`);
         // 넥슨 오류면 "Request failed with status code 400" 대신 코드와 뜻을 보여 준다.
         if (nexonErrorName(error)) {
             return res.status(200).json(json.nexonAPIError(error));
@@ -509,7 +510,8 @@ async function callCharacterAPI(ocid, date = null) {
         // 갓 생성된 캐릭터의 지난 날짜(OPENAPI00004)는 makeLevelReader 가 0 으로 받는
         // 정상 경로라 남기지 않는다. 콜드 스캔 한 번에 수십 줄씩 쌓인다.
         if (date && isNoDataForDate(e)) throw e;
-        console.error(`캐릭터 조회 실패(ocid=${ocid}, date=${date || '오늘'}):`, e.response ? e.response.data : e.message);
+        // ocid 는 가이드대로 앞 8자만 남긴다(64자 ocid 는 뒤 32자가 API 키 뒤 32자와 같다).
+        console.error(`캐릭터 조회 실패(ocid=${shortId(ocid)}, date=${date || '오늘'}): ${describeError(e)}`);
         throw e;
     } finally {
         releaseNexonSlot();

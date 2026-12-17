@@ -10,6 +10,7 @@ require('moment-timezone');
 
 const time = require('./utils/time.js');
 const json = require('./utils/json.js');
+const { describeError } = require('./utils/safe_error.js');
 const iden = require('./services/identification.js');
 const mc = require('./utils/main_character.js');
 const seedRing = require('./utils/seed_ring.js');
@@ -1068,7 +1069,7 @@ app.get('/sunday', async (req, res) => {
 
         res.status(200).json(json.success(message));
     } catch (e) {
-        console.error(e.response ? e.response.data : e);
+        console.error(describeError(e));
         res.status(200).json(json.nexonAPIError(e));
     }
 });
@@ -1130,11 +1131,9 @@ app.get('/hyperStat/:characterName/:presetNum', async (req, res) => {
 
             res.status(200).json(successJSON(success, message));
         } catch (e) {
-            console.error(e.response);
-            res.status(200).json({
-                success: false,
-                result: e.response
-            });
+            // e.response 에는 config(키·ocid)가 들어 있다. 응답·로그에 통째로 싣지 않는다.
+            console.error(describeError(e));
+            res.status(200).json(json.nexonAPIError(e));
         }
     }
 });
@@ -1179,7 +1178,7 @@ app.get('/propensity/:characterName', async (req, res) => {
             }
             res.status(200).json(successJSON(success, message));
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1228,7 +1227,7 @@ app.get('/ability/:characterName', async (req, res) => {
 
             res.status(200).json(successJSON(success, message));
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1265,7 +1264,7 @@ app.get('/popularity/:characterName', async (req, res) => {
 
             res.status(200).json(successJSON(true, message));
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1302,7 +1301,7 @@ app.get('/fightingPower/:characterName', async (req, res) => {
 
             res.status(200).json(successJSON(true, message));
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1394,7 +1393,7 @@ app.get('/hexaStat/:characterName', async (req, res) => {
 
             res.status(200).json(responseJson);
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1442,7 +1441,7 @@ app.get("/union/:characterName", async (req, res) => {
 
             res.status(200).json(responseJson);
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1630,7 +1629,7 @@ async function infoSixHandler(req, res) {
 
             res.status(200).json(json.successWithMarkdown(message, markdown, { characterName, characterClass, title }));
         } catch (e) {
-            console.error(e.response ? e.response.data : e);
+            console.error(describeError(e));
             res.status(200).json(json.nexonAPIError(e));
         }
     }
@@ -1781,11 +1780,8 @@ app.get("/exp_coupon/:type/:lev/:ratio/:expCoupons", async (req, res) => {
             }
         }
     } catch (e) {
-        console.error(e);
-        res.status(200).json({
-            success: false,
-            result: e
-        });
+        console.error(describeError(e));
+        res.status(200).json(json.nexonAPIError(e));
     }
 });
 
@@ -1832,92 +1828,18 @@ app.get("/info/:characterName", async (req, res) => {
 
             return res.status(200).json(responseJson);
         } catch (e) {
-            if (e.response) {
-                console.error(e.response);
-                return res.status(200).json({
-                    success: false,
-                    result: e.response
-                });
-            } else {
-                console.error(e);
-                return res.status(200).json({
-                    success: false,
-                    result: e
-                });
-            }
+            // 에러 객체를 응답에 그대로 실으면 안 된다. axios 에러는 JSON 으로 바뀔 때
+            // config 를 함께 내보내서, 넥슨 호출이 타임아웃되면 x-nxopen-api-key(키)와
+            // ocid 가 토큰 없이 열린 이 GET 의 응답 본문에 실렸다. 로그도 요약만 남긴다.
+            console.error(`캐릭터정보 조회 실패(${characterName}): ${describeError(e)}`);
+            return res.status(200).json(json.nexonAPIError(e));
         }
     }
 });
 
-app.get('/test', async (req, res) => {
-    const url = openAPIBaseUrl + "/character/basic";
-    const characterName = "숍승혹";
-    let date = new Date();
-
-    console.log(`${date.toLocaleDateString()} - 레벨히스토리(${characterName})`);
-
-    date.setDate(date.getDate() - 1);
-
-    let ocid = await iden.getOcid(characterName);
-    if (ocid == null) {
-        console.log(`${characterName} doesn't exist`);
-        res.status(200).json(noOcidJSON(characterName));
-    } else {
-        console.log(`${characterName} exist`);
-        try {
-            let message = `[${characterName}의 레벨 히스토리]\n`;
-            let dateString = "";
-            let curLev = -1;
-            let dateStringArr = [];
-            for (; ;) {
-                dateString = time.getDateStringForAPI(date);
-                let config = {
-                    method: 'get',
-                    url: url + `?ocid=${ocid}&date=${dateString}`,
-                    headers: {
-                        'accept': 'application/json',
-                        'x-nxopen-api-key': process.env.API_KEY
-                    },
-                };
-                let response = await axios(config);
-                let basicData = response.data;
-                let lev = basicData.character_level;
-                let exp = basicData.character_exp_rate;
-                dateStringArr.push(`\n${dateString}: Lv.${lev} ${exp}`);
-                console.log(`\n${dateString}: Lv.${lev} ${exp}`);
-                if (date.getFullYear() == 2023 && date.getMonth() == 11 && date.getDate() == 21) {
-                    if(lev != null) {
-                        dateStringArr.push(`\n${dateString}: Lv.${lev}`);
-                    }
-                    break;
-                }
-                date.setDate(date.getDate() - 1);
-            }
-
-            for (let i = dateStringArr.length - 1; i >= 0; i--) {
-                message += dateStringArr[i];
-            }
-
-            res.status(200).json(successJSON(true, message));
-        } catch (e) {
-            if (e.response) {
-                console.log("error with response");
-                console.error(e.response);
-                res.status(200).json({
-                    success: false,
-                    result: e.response
-                });
-            } else {
-                console.log("error without response");
-                console.error(e);
-                res.status(200).json({
-                    success: false,
-                    result: e
-                });
-            }
-        }
-    }
-});
+// 예전 GET /test 는 지웠다. 토큰 없이 열린 경로였는데 한 번에 넥슨을 1,000번 넘게
+// (서비스 시작일 2023-12-21 부터 하루씩) 불러서, 공개 저장소를 본 누구나 하루 호출량을
+// 바닥낼 수 있었다. 에러 객체도 그대로 응답에 실었다.
 
 // const identicalOptions = ["공", "마", "방", "이", "점", "착", "H", "M", "올"];
 // const simpleOptions = ["공", "마", "방", "이", "점", "올"];
@@ -2323,43 +2245,6 @@ function pickRandNum(min, max) {
     return randNum;
 }
 
-function determineClass(subclass) {
-    let mainClassSoldier = ["검사", "파이터", "페이지", "스피어맨", "크루세이더", "나이트", "버서커", "히어로", "팔라딘", "다크나이트"];
-    let mainClassWizard = ["매지션", "위자드(불,독)", "위자드(썬,콜)", "클레릭", "메이지(불,독)", "메이지(썬,콜)", "프리스트", "아크메이지(불,독)", "아크메이지(썬,콜)", "비숍"];
-    let mainClassBow = ["아처", "헌터", "사수", "레인저", "저격수", "보우마스터", "신궁", "아처(패스파인더)", "에인션트아처", "체이서", "패스파인더"];
-    let mainClassThief = ["로그", "어쌔신", "시프", "허밋", "시프마스터", "나이트로드", "섀도어", "세미듀어러", "듀어러", "듀얼마스터", "슬래셔", "듀얼블레이더"];
-    let mainClassPirate = ["해적", "인파이터", "건슬링거", "캐논슈터", "버커니어", "발키리", "캐논블래스터", "바이퍼", "캡틴", "캐논마스터"];
-    let mainClassKnight = ["노블레스", "소울마스터", "플레임위자드", "윈드브레이커", "나이트워커", "스트라이커", "미하일"];
-    let mainClassResistance = ["시티즌", "배틀메이지", "와일드헌터", "메카닉", "데몬슬레이어", "데몬어벤져", "제논", "블래스터"];
-    let mainClassCWJ = ["제로"];
-    let mainClassFriends = ["키네시스"];
-
-    let className = "";
-
-    if(mainClassSoldier.includes(subclass)) {
-        className = "전사";
-    } else if(mainClassWizard.includes(subclass)) {
-        className = "마법사";
-    } else if(mainClassBow.includes(subclass)) {
-        className = "궁수";
-    } else if(mainClassThief.includes(subclass)) {
-        className = "도적";
-    } else if(mainClassPirate.includes(subclass)) {
-        className = "해적";
-    } else if(mainClassKnight.includes(subclass)) {
-        className = "기사단";
-    } else if(mainClassResistance.includes(subclass)) {
-        className = "레지스탕스";
-    } else if(mainClassCWJ.includes(subclass)) {
-        className = "초월자";
-    } else if(mainClassFriends.includes(subclass)) {
-        className = "프렌즈 월드";
-    } else {
-        className = "전체 전직";
-    }
-
-    return className;
-}
 
 function truncateText(text, maxLength = 13) {
     // console.log(`loaded text = ${text}`);

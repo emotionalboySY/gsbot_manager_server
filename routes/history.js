@@ -349,32 +349,60 @@ async function resolveLevHistory(characterName, ocid) {
 
     console.log(`레벨 변화 감지: ${lastLev} -> ${curLev}`);
 
-    // findLevelUpsInRange 는 최신순으로 돌려준다. levHistory 도 최신순이라 그대로 앞에 붙인다.
-    const newLevelUps = await findLevelUpsInRange(
-        updatedDate, today, lastLev, curLev, makeLevelReader(ocid), curLev - lastLev
-    );
+    let newLevelUps;
+    try {
+        newLevelUps = await findLevelUpsSinceCheck(updatedDate, today, lastLev, curLev, makeLevelReader(ocid));
+    } catch (e) {
+        if (!isDataNotReady(e)) throw e;
+        // 0~2시엔 전일 레벨을 아직 모른다. 여기서 저장하면 그날 기록이 영영 빠지므로
+        // updatedDate 를 그대로 두고, 다음 조회 때 다시 확인한다.
+        console.log('전일 데이터 준비 중 - 기존 기록 반환');
+        return characterHistory.levHistory;
+    }
 
     const newHistoryItems = newLevelUps.map((item) => ({
         lev: item.level,
         date: new Date(item.date + 'T00:00:00.000Z')
     }));
 
-    const merged = [...newHistoryItems, ...characterHistory.levHistory];
-
-    characterHistory.levHistory = Array.from(
-        new Map(
-            merged.map((item) => [
-                `${item.date.toISOString().split('T')[0]}-${item.lev}`,
-                item
-            ])
-        ).values()
-    );
+    characterHistory.levHistory = mergeLevHistory(newHistoryItems, characterHistory.levHistory);
     characterHistory.updatedDate = today;
 
     await characterHistory.save();
     console.log('증분 업데이트 완료');
 
     return characterHistory.levHistory;
+}
+
+/**
+ * 마지막으로 확인한 날(checkedDay)부터 오늘까지의 레벨업을 최신순으로 돌려준다.
+ *
+ * lastLev 는 checkedDay 의 "조회한 순간" 레벨이지 그날의 최종 레벨이 아니다. 예전엔 이걸
+ * 최종 레벨로 보고 다음 날부터 찾아서, 조회한 뒤 같은 날 더 오른 기록이 빠졌다
+ * (2026-12-22 렐릭감성: 12-21 09:58 조회 때 274, 그날 최종 276 이 누락).
+ * 그래서 checkedDay 의 최종 레벨을 다시 묻는다.
+ */
+async function findLevelUpsSinceCheck(checkedDay, today, lastLev, curLev, readLevel) {
+    const checkedDayLev = Math.max(await readLevel(checkedDay), lastLev);
+
+    const levelUps = await findLevelUpsInRange(
+        checkedDay, today, checkedDayLev, curLev, readLevel, curLev - checkedDayLev
+    );
+    if (checkedDayLev > lastLev) {
+        levelUps.push({ date: time.getDateStringForAPI(checkedDay), level: checkedDayLev });
+    }
+    return levelUps;
+}
+
+/** 최신순 이력 둘을 잇는다. 같은 날짜가 겹치면 그날의 최종(더 높은) 레벨만 남긴다. */
+function mergeLevHistory(newer, older) {
+    const byDate = new Map();
+    for (const item of [...newer, ...older]) {
+        const key = item.date.toISOString().split('T')[0];
+        const kept = byDate.get(key);
+        if (!kept || item.lev > kept.lev) byDate.set(key, item);
+    }
+    return Array.from(byDate.values());
 }
 
 function differenceInDays(date1, date2) {

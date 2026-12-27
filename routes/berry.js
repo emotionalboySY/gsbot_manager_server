@@ -21,6 +21,14 @@ function farmRangeGuide() {
         .join("\n");
 }
 
+/** 공개된 수치가 없는 레벨을 지난 농장이 있으면 추정치라고 밝힌다. 없으면 빈 문자열. */
+function estimateNote(reached) {
+    const names = reached
+        .filter(({ farm, level }) => farm.estimatedFrom !== undefined && level >= farm.estimatedFrom)
+        .map(({ farm }) => farm.name);
+    return names.length > 0 ? `※ ${names.join(" · ")}의 Lv.300 이상 경험치는 추정치입니다.` : "";
+}
+
 function ratioText(value) {
     return `${Number(value).toFixed(3)}%`;
 }
@@ -258,7 +266,7 @@ async function handleCharacterCalc(req, res) {
 
         // 적게 드는 순. 못 닿는 농장은 뒤로 민다.
         const blocks = available
-            .map((farm, i) => targetBlock(farm, level, ratio, target, i, available.length))
+            .map((farm, i) => Object.assign(targetBlock(farm, level, ratio, target, i, available.length), { farm }))
             .sort((a, b) => {
                 if (a.need.reachable !== b.need.reachable) return a.need.reachable ? -1 : 1;
                 return a.need.entries - b.need.entries;
@@ -269,7 +277,9 @@ async function handleCharacterCalc(req, res) {
             ? block.text.replace(/^\d+\. /, `${i + 1}. `)
             : block.text));
 
-        const note = "※ 한 농장만 계속 돌렸을 때 기준입니다.";
+        // 목표가 딱 300 이면 추정 구간의 값을 쓰지 않는다
+        const estimated = estimateNote(blocks.map(({ farm }) => ({ farm, level: target - 1 })));
+        const note = "※ 한 농장만 계속 돌렸을 때 기준입니다." + (estimated ? `\n${estimated}` : "");
         const plain = `[베리 농장] ${target}레벨까지\n\n${header}\n\n${RULE}\n\n` +
             `${numbered.join("\n")}\n\n${note}`;
         const markdown = `## 베리 농장 — ${target}레벨까지\n\n` +
@@ -299,6 +309,8 @@ async function handleCharacterCalc(req, res) {
                 ? `※ ${block.farm.name}은 만렙에 도달해 ${used}회만 쓰고 ${left}회가 남았습니다.`
                 : `※ ${block.farm.name}은 Lv.${block.farm.maxLevel}까지 입장할 수 있어 ${used}회만 쓰고 ${left}회가 남았습니다.`;
         });
+    const estimated = estimateNote(blocks.map(({ farm, result }) => ({ farm, level: result.endLevel })));
+    if (estimated) notes.push(estimated);
     const noteText = notes.length > 0 ? `\n\n${notes.join("\n")}` : "";
 
     const plain = `[베리 농장] ${entries.toLocaleString("ko-KR")}회 입장\n\n` +

@@ -1,6 +1,6 @@
 // 베리 농장 입장 효율 계산.
 //
-// 농장이 1회에 주는 경험치는 레벨 구간마다 정해진 절대값이라, 레벨이 오르면
+// 농장이 1회에 주는 경험치는 레벨마다 정해진 절대값이라, 레벨이 오르면
 // "경험치 바의 몇 %를 채우는가"가 확 달라진다. 그래서 N회 입장 결과는
 // 한 번의 나눗셈으로 나오지 않고 레벨을 넘길 때마다 다시 세야 한다.
 // EXP쿠폰 계산(index.js)이 이미 같은 모양으로 돌고 있고, 여기서는 레벨 안에서
@@ -10,7 +10,7 @@
 const expTable = require('../utils/exp_table.js');
 const berryFarm = require('../utils/berry_farm.js');
 
-// 만렙. 표는 Lv.299 → 300 까지만 있다.
+// 만렙. 표의 마지막 칸은 Lv.349 → 350 이다.
 const MAX_LEVEL = expTable.MAX_LEVEL + 1;
 
 // 입력으로 받을 수 있는 입장 횟수의 상한. 어차피 만렙에서 멈추므로 계산량
@@ -58,9 +58,9 @@ function compareAt(level) {
 /**
  * 농장 N회 입장 시뮬레이션.
  *
- * 누적 경험치는 만렙까지의 총량(약 8,509조)을 넘지 못하고 그 값은 아직
- * Number.MAX_SAFE_INTEGER 안쪽이다. 만렙에서 멈추는 것이 정밀도를 지키는
- * 역할까지 겸하고 있으므로 그 종료 조건을 빼면 안 된다.
+ * 만렙이 350 이 되면서 누적 경험치(최대 약 69경)와 Lv.325 부터의 필요 경험치가
+ * Number.MAX_SAFE_INTEGER 를 넘는다. 배정밀도 오차는 커야 100 안팎이라 소수 셋째
+ * 자리까지 보여주는 %에는 드러나지 않는다.
  */
 function simulate(farm, startLevel, startRatio, entries) {
     const level = Number(startLevel);

@@ -101,6 +101,8 @@ app.get('/', (req, res) => {
 // 표는 utils/exp_table.js 로 옮기고 Lv.1 부터 전 구간을 담는다.
 const { expAmount } = require('./utils/exp_table.js');
 
+// 일반 EXP 교환권 1개 경험치, 인덱스 0 = Lv.200 … 60 = Lv.260 (261 부터 260 값 고정).
+// Lv.216·236 은 나무위키 표의 오타(21,340,000 / 32,959,000)를 옮겨 온 값이라 고쳤다.
 const expCoupon = [
     7404000,
     7605000,
@@ -118,7 +120,7 @@ const expCoupon = [
     19936000,
     20372000,
     20861000,
-    21340000,
+    21304000,
     21801000,
     22249000,
     22755000,
@@ -138,7 +140,7 @@ const expCoupon = [
     31178000,
     31766000,
     32360000,
-    32959000,
+    32956000,
     33488000,
     34093000,
     34701000,
@@ -165,8 +167,10 @@ const expCoupon = [
     76572000
 ];
 
-// 상급 EXP 교환권 1개 경험치, 인덱스 0 = Lv.260 … 30 = Lv.290 (291 부터 290 값 고정).
+// 상급 EXP 교환권 1개 경험치, 인덱스 0 = Lv.260 … 49 = Lv.309 (310 부터 309 값 고정).
 // 동렙 몬스터 순경험치 × 225 를 천 단위 올림한 값 — 메이플링 lib/exp/sources.ts 와 같은 규칙.
+// 2026-12-17 패치(1.2.422)로 291 이상도 레벨마다 오르고 300 이상도 쓸 수 있게 됐다.
+// 300~309 는 공개된 수치가 없어 같은 배수로 본 추정치다.
 // 2026-09-21 Lv.270~272 세 칸이 옛 값(511,726,000 …)이라 550,174,000 / 558,301,000 / 565,568,000 으로 고쳤다.
 const advancedExpCoupon = [
     388229000,
@@ -199,7 +203,26 @@ const advancedExpCoupon = [
     936844000,
     948944000,
     959736000,
-    1078497000
+    1078497000,
+    1090578000,
+    1104258000,
+    1118020000,
+    1130286000,
+    1269725000,
+    1285189000,
+    1300743000,
+    1314597000,
+    1330242000,
+    2691967000,
+    2723622000,
+    2755387000,
+    2783639000,
+    2815741000,
+    3160523000,
+    3196462000,
+    3232492000,
+    3268632000,
+    3304965000
 ]
 
 // HEXA 코어 강화 비용 (인덱스 n = n레벨 → n+1레벨 1단계 비용, 인덱스 0 = 코어 개방)
@@ -1693,8 +1716,10 @@ app.get("/exp_coupon/:type/:lev/:ratio/:expCoupons", async (req, res) => {
             // undefined 를 물어 와 그대로 터졌다. 이제는 표를 찾아내지만 쿠폰
             // 획득량 배열(expCoupon)이 200 시작이라 음수 인덱스로 NaN 이 되므로
             // 여기서 막는다.
-            if(!Number.isInteger(curLev) || curLev < 200 || curLev > 299) {
-                let message = `레벨은 200 이상 299 이하로 입력해 주세요.`;
+            // 300 이상에서 쓸 수 있다고 공지된 건 상급뿐이라 일반은 299 까지만 센다.
+            const maxUseLev = typeIndex == 2 ? 349 : 299;
+            if(!Number.isInteger(curLev) || curLev < 200 || curLev > maxUseLev) {
+                let message = `레벨은 200 이상 ${maxUseLev} 이하로 입력해 주세요.`;
                 let json = successJSON(false, message);
                 return res.status(200).json(json);
             }
@@ -1728,7 +1753,7 @@ app.get("/exp_coupon/:type/:lev/:ratio/:expCoupons", async (req, res) => {
                             nowExpCouponAmount = expCoupon[nowLev - 200];
                         }
                     } else {
-                        if(nowLev >= 290) {
+                        if(nowLev >= 309) {
                             nowExpCouponAmount = advancedExpCoupon[advancedExpCoupon.length - 1];
                         }
                         else {
@@ -1744,6 +1769,13 @@ app.get("/exp_coupon/:type/:lev/:ratio/:expCoupons", async (req, res) => {
                         remainingExpCoupon -= neededCouponCount;
                         nowExp -= curLevExp;
                         // console.log(`${nowLev-1}레벨에서 ${nowLev}로 가기 위해 exp쿠폰 ${neededCouponCount}개 사용: ${remainingExpCoupon}개 남음`);
+                        // 더 쓸 수 없는 레벨에 닿으면 남은 갯수를 들고 멈춘다
+                        if(nowLev > maxUseLev) {
+                            const nextLevExp = expAmount.find((element) => element.lev == nowLev);
+                            resLev = nowLev;
+                            resRatio = nextLevExp ? ((nowExp / nextLevExp.exp) * 100).toFixed(3) : 0;
+                            break;
+                        }
                         continue;
                     }
                     else {
@@ -1762,16 +1794,25 @@ app.get("/exp_coupon/:type/:lev/:ratio/:expCoupons", async (req, res) => {
                 console.log(resLev, resRatio);
 
                 let message = '';
+                let note = '';
+                if(remainingExpCoupon > 0) {
+                    note += typeIndex == 2
+                        ? `\n※ 만렙에 도달해 ${remainingExpCoupon}개가 남습니다.`
+                        : `\n※ 일반 EXP쿠폰은 Lv.${maxUseLev}까지만 계산할 수 있어 ${remainingExpCoupon}개가 남습니다.`;
+                }
+                if(typeIndex == 2 && resLev >= 300) {
+                    note += `\n※ Lv.300 이상에서 얻는 경험치는 추정치입니다.`;
+                }
 
                 if(typeIndex == 1) {
                     message = `[EXP쿠폰 계산]\n\n` +
                         `${curLev}레벨 ${expRatio}%에서 ${expCouponCount}개 사용 후\n↓↓↓↓↓↓\n${resLev}레벨 ${resRatio}% 달성 예상\n\n` +
-                        `(해당 연산은 산술연산의 오차로 실제 결과와 소폭 차이가 있을 수 있습니다.)`;
+                        `(해당 연산은 산술연산의 오차로 실제 결과와 소폭 차이가 있을 수 있습니다.)` + note;
                 }
                 else {
                     message = `[상급 EXP쿠폰 계산]\n\n` +
                         `${curLev}레벨 ${expRatio}%에서 ${expCouponCount}개 사용 후\n↓↓↓↓↓↓\n${resLev}레벨 ${resRatio}% 달성 예상\n\n` +
-                        `(해당 연산은 산술연산의 오차로 실제 결과와 소폭 차이가 있을 수 있습니다.)`;
+                        `(해당 연산은 산술연산의 오차로 실제 결과와 소폭 차이가 있을 수 있습니다.)` + note;
                 }
 
                 const responseJson = successJSON(true, message);

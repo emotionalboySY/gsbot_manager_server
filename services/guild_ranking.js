@@ -1,9 +1,14 @@
 /**
  * 길드 멤버 랭킹
  *
- * 넥슨은 길드원 이름만 주므로 한 명마다 두 번(식별자 → 기본 정보) 더 물어야 한다.
- * 예전에는 한 명씩 차례로 물어 742명 길드에서 42초가 걸렸고(2026-12-29 실측), 봇은
- * 10초에 끊으므로 답을 받을 수 없었다. 한 명만 실패해도 전체가 실패했다.
+ * 넥슨의 길드원 목록(guild_member)은 사람이 아니라 캐릭터 목록이다. 2026-06-18 패치의
+ * 계정 그룹으로 한 사람이 캐릭터를 6개까지 넣을 수 있어 정원 200명을 훌쩍 넘는다.
+ * 사람 수는 guild_user_count 로 본다(공식 설명은 없고, 742개 길드에서 195 라 정원과 맞다).
+ * 어느 캐릭터가 한 사람 것인지는 알 수 없다.
+ *
+ * 이름만 오므로 캐릭터마다 두 번(식별자 → 기본 정보) 더 물어야 한다. 예전에는 차례로
+ * 물어 캐릭터가 742개인 길드에서 42초가 걸렸고(2026-12-29 실측), 봇은 10초에 끊으므로
+ * 답을 받을 수 없었다. 하나만 실패해도 전체가 실패했다.
  */
 const axios = require('axios');
 const { sleep } = require('../utils');
@@ -54,9 +59,10 @@ async function nexonGet(path, params, retry = true) {
 }
 
 async function rankMembers(oguildId) {
-    const names = (await nexonGet('/guild/basic', { oguild_id: oguildId })).guild_member;
+    const guild = await nexonGet('/guild/basic', { oguild_id: oguildId });
+    const names = guild.guild_member;
 
-    // 몇 명만 안 되면 빼고 보여 준다. 그보다 많으면 넥슨 쪽 문제이므로 멈추고 알린다.
+    // 몇 개만 안 되면 빼고 보여 준다. 그보다 많으면 넥슨 쪽 문제이므로 멈추고 알린다.
     const maxErrors = Math.max(5, names.length * 0.1);
     const members = [];
     let next = 0;
@@ -82,13 +88,13 @@ async function rankMembers(oguildId) {
     if (errors > maxErrors || (members.length === 0 && lastError)) throw lastError;
 
     members.sort((a, b) => b.level - a.level || b.expRate - a.expRate || a.name.localeCompare(b.name));
-    return { members, missing: names.length - members.length };
+    return { members, missing: names.length - members.length, userCount: guild.guild_user_count };
 }
 
 const lookups = new Map();   // oguild_id → 진행 중이거나 끝난 조회
 
 /**
- * 레벨순으로 정렬한 길드원과, 조회하지 못해 빠진 인원수.
+ * 레벨순으로 정렬한 길드 캐릭터, 조회하지 못해 빠진 캐릭터 수, 길드원(사람) 수.
  *
  * 같은 길드를 이미 조회하고 있으면 그 결과를 같이 기다린다. 폰의 봇은 1.5초에 끊고
  * 다시 요청하므로, 이렇게 하지 않으면 명령 한 번에 전체 조회가 두 번 돈다.

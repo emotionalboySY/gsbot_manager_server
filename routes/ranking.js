@@ -8,6 +8,8 @@ const json = require('../utils/json.js');
 const { describeError } = require('../utils/safe_error.js');
 const { determineClass } = require('../utils/job_class.js');
 const iden = require('../services/identification.js');
+const { getGuildRanking } = require('../services/guild_ranking.js');
+const { sleep } = require('../utils');
 const time = require('../utils/time.js');
 
 require('dotenv').config();
@@ -190,91 +192,50 @@ router.get("/character", async (req, res) => {
     }
 });
 
-router.get('/guild/:worldName/:guildName', async (req, res) => {
-    const url = `${openAPIBaseUrl}/guild/basic`;
-    const worldName = req.params.worldName;
-    const guildName = req.params.guildName;
+// 봇은 10초에 끊는다. 그 전에 답하고, 못 끝낸 조회는 뒤에서 마저 돌아 다음 요청 때 쓰인다.
+const GUILD_ANSWER_WITHIN_MS = 8500;
 
-    let date = new Date();
+// 길드원이 700명을 넘는 길드도 있다. 다 담으면 2만 자쯤 되어 여기까지만 보여 준다.
+const GUILD_MEMBERS_SHOWN = 200;
+
+router.get('/guild/:worldName/:guildName', async (req, res) => {
+    const { worldName, guildName } = req.params;
+    const answerBy = Date.now() + GUILD_ANSWER_WITHIN_MS;
+
     console.log(`${time.getNowDateTime()} - 길드멤버랭킹(${worldName}, ${guildName})`);
 
-    let oguild_id = await iden.getOGuildId(worldName, guildName);
-    if(oguild_id == 0) {
+    const oguild_id = await iden.getOGuildId(worldName, guildName);
+    if (oguild_id === 0) {
         console.log(`${worldName}은 존재하지 않는 월드 이름임`);
         return res.status(200).json(json.noWorldName(worldName));
-    } else if (oguild_id == 1) {
+    }
+    // 넥슨은 없는 길드에 오류가 아니라 빈 id(null)를 준다
+    if (oguild_id === 1 || !oguild_id) {
         console.log(`${guildName} 길드에 대한 id 가져오기 실패`);
         return res.status(200).json(json.noOGuildId(guildName));
-    } else {
-        console.log(`${worldName}월드에서 ${guildName} 길드 id 조회됨`);
-        try {
-            let message = ``;
-            message = `[${worldName}-${guildName}길드 멤버랭킹]\n`;
-            const config = {
-                method: 'get',
-                url: `${url}?oguild_id=${oguild_id}`,
-                headers: {
-                    'accept': 'application/json',
-                    'x-nxopen-api-key': process.env.API_KEY
-                }
-            };
-            let response = await axios(config);
-            let basicData = response.data;
-            let memberList = basicData.guild_member;
-            // console.log(memberList);
+    }
 
-            let memberListWithData = [];
-
-            for(let singleCharacterName of memberList) {
-                let ocid = await iden.getOcid(singleCharacterName);
-                if(ocid == null) {
-                    continue;
-                } else {
-                    let characterConfig = {
-                        method: 'get',
-                        url: `${openAPIBaseUrl}/character/basic?ocid=${ocid}`,
-                        headers: {
-                            'accept': 'application/json',
-                            'x-nxopen-api-key': process.env.API_KEY
-                        }
-                    };
-
-                    response = await axios(characterConfig);
-                    basicData = response.data;
-                    let lev = Number(basicData.character_level);
-                    let exp = Number(basicData.character_exp_rate);
-                    if (exp == null || lev == null) {
-                        continue;
-                    } else {
-                        let singleData = {
-                            characterName: singleCharacterName,
-                            expRate: exp,
-                            level: lev
-                        };
-                        memberListWithData.push(singleData);
-                        // console.log(`데이터 추가: ${singleData.characterName} - ${singleData.level} - ${singleData.expRate}`);
-                    }
-                }
-            }
-
-            memberListWithData.sort((a, b) => {
-                if (b.level !== a.level) {
-                    return b.level - a.level;
-                }
-                return b.expRate - a.expRate;
-            });
-
-            let ordering = 1;
-            for(let singleElement of memberListWithData) {
-                message += `\n${ordering++}: ${singleElement.characterName} - Lev.${singleElement.level}(${singleElement.expRate}%)`;
-            }
-
-            return res.status(200).json(json.success(message));
-        } catch (e) {
-            // 네트워크 레벨 에러에는 e.response 가 없어 예전엔 catch 자체가 터졌다.
-            console.error('길드 멤버 랭킹 조회 실패:', e.response ? e.response.data : e.message);
-            return res.status(200).json(json.nexonAPIError(e));
+    try {
+        const ranking = await Promise.race([getGuildRanking(oguild_id), sleep(Math.max(0, answerBy - Date.now()))]);
+        if (!ranking) {
+            return res.status(200).json(json.failure('길드원을 아직 조회하고 있습니다. 잠시 후 다시 입력해 주세요.'));
         }
+
+        const { members, missing } = ranking;
+        let message = `[${worldName}-${guildName}길드 멤버랭킹]\n`;
+        if (members.length > GUILD_MEMBERS_SHOWN) {
+            message += `${AddComma(members.length)}명 중 상위 ${GUILD_MEMBERS_SHOWN}명\n`;
+        }
+        members.slice(0, GUILD_MEMBERS_SHOWN).forEach((member, i) => {
+            message += `\n${i + 1}: ${member.name} - Lev.${member.level}(${member.expRate}%)`;
+        });
+        if (missing > 0) {
+            message += `\n\n※ 넥슨에서 조회되지 않은 길드원 ${missing}명은 빠졌습니다.`;
+        }
+        return res.status(200).json(json.success(message));
+    } catch (e) {
+        console.error(`길드 멤버 랭킹 조회 실패: ${describeError(e)}`);
+        return res.status(200).json(json.nexonAPIError(e));
     }
 });
 

@@ -1451,14 +1451,12 @@ app.get("/union/:characterName", async (req, res) => {
             let grade = unionData.union_grade;
             let artifact_level = unionData.union_artifact_level;
             let artifact_exp = unionData.union_artifact_exp;
-            let artifact_point = unionData.union_artifact_point;
 
             let message = `[${characterName}의 유니온]\n\n` +
                 `레벨: Lv.${AddComma(level)}\n` +
                 `등급: ${grade}\n` +
                 `아티팩트 레벨: Lv.${artifact_level}\n` +
-                `현재 아티팩트 경험치: ${AddComma(artifact_exp)}\n` +
-                `보유 아티팩트 포인트: ${AddComma(artifact_point)}`;
+                `현재 아티팩트 경험치: ${AddComma(artifact_exp)}`;
 
             const responseJson = successJSON(true, message);
 

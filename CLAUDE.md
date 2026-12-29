@@ -74,7 +74,7 @@ node tools/update_crystal_prices.js --apply    # 오늘(KST) 기준 적용
 ### 서비스 (`services/`)
 
 - `identification.js` — Nexon OpenAPI ocid/oguild_id 조회 (`getOcid`, `getOGuildId`)
-- `guild_ranking.js` — 길드 멤버 랭킹. 길드원별 조회를 초당 300건 안에서 동시에 돌리고 10분간 저장한다 (`node tools/check_guild_ranking.js` 로 확인)
+- `guild_ranking.js` — 길드 멤버 랭킹. 캐릭터별 조회를 초당 300건 안에서 동시에 돌리고 10분간 저장한다 (`node tools/check_guild_ranking.js` 로 확인)
 - `fcm_service.js` — Firebase Admin SDK 기반 푸시 알림 전송 (단일/다중/토픽)
 
 ### 유틸리티 (`utils/`)

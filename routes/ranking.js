@@ -195,7 +195,7 @@ router.get("/character", async (req, res) => {
 // 봇은 10초에 끊는다. 그 전에 답하고, 못 끝낸 조회는 뒤에서 마저 돌아 다음 요청 때 쓰인다.
 const GUILD_ANSWER_WITHIN_MS = 8500;
 
-// 길드원이 700명을 넘는 길드도 있다. 다 담으면 2만 자쯤 되어 여기까지만 보여 준다.
+// 캐릭터가 700개를 넘는 길드도 있다. 다 담으면 2만 자쯤 되어 여기까지만 보여 준다.
 const GUILD_MEMBERS_SHOWN = 200;
 
 router.get('/guild/:worldName/:guildName', async (req, res) => {
@@ -221,16 +221,17 @@ router.get('/guild/:worldName/:guildName', async (req, res) => {
             return res.status(200).json(json.failure('길드원을 아직 조회하고 있습니다. 잠시 후 다시 입력해 주세요.'));
         }
 
-        const { members, missing } = ranking;
+        const { members, missing, userCount } = ranking;
         let message = `[${worldName}-${guildName}길드 멤버랭킹]\n`;
         if (members.length > GUILD_MEMBERS_SHOWN) {
-            message += `${AddComma(members.length)}명 중 상위 ${GUILD_MEMBERS_SHOWN}명\n`;
+            const users = userCount ? `길드원 ${userCount}명, ` : '';
+            message += `${users}캐릭터 ${AddComma(members.length)}개 중 상위 ${GUILD_MEMBERS_SHOWN}개\n`;
         }
         members.slice(0, GUILD_MEMBERS_SHOWN).forEach((member, i) => {
             message += `\n${i + 1}: ${member.name} - Lev.${member.level}(${member.expRate}%)`;
         });
         if (missing > 0) {
-            message += `\n\n※ 넥슨에서 조회되지 않은 길드원 ${missing}명은 빠졌습니다.`;
+            message += `\n\n※ 넥슨에서 조회되지 않은 캐릭터 ${missing}개는 빠졌습니다.`;
         }
         return res.status(200).json(json.success(message));
     } catch (e) {
